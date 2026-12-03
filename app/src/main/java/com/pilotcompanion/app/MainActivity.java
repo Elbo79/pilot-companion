@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
         restoreLastImport();
         try {
             String saved=getSharedPreferences(PREFS,MODE_PRIVATE).getString("schedule_snapshot","");
-            if(!saved.isBlank()) repository.restoreSnapshot(ScheduleBackup.decode(saved));
+            if(!saved.isBlank()) restoreBackup(saved);
         } catch(Exception e) { android.util.Log.e("PilotBackup","Snapshot restore failed",e); }
         selectedDate = LocalDate.now();
         currentPeriod = PayPeriodCalculator.containing(selectedDate);
@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
         syncStatus = label("Shared schedule: connecting…", 10, 0xFFB8C7D9);
         actions.addView(upload, new LinearLayout.LayoutParams(0, dp(40), 1));
         actions.addView(sync, new LinearLayout.LayoutParams(0, dp(40), 1)); root.addView(actions); root.addView(syncStatus);
+        Button google=smallButton("Google Calendar Sync"); root.addView(google); google.setOnClickListener(v -> chooseGoogleCalendar());
         upload.setOnLongClickListener(v -> { backupMenu(); return true; });
         upload.setOnClickListener(v -> openSchedulePicker()); sync.setOnClickListener(v -> syncFromCloud());
 
@@ -230,15 +231,17 @@ public final class MainActivity extends Activity {
                 if(requestCode==1004) {
                     try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                         if(out==null) throw new java.io.IOException("Cannot open backup");
-                        out.write(ScheduleBackup.encode(repository.allFlights()).getBytes(StandardCharsets.UTF_8));
+                        out.write(ScheduleBackup.encode(repository.allFlights(),importantDates.allDates()).getBytes(StandardCharsets.UTF_8));
                     }
                     Toast.makeText(this,"Schedule backup saved",Toast.LENGTH_LONG).show();
                 } else {
-                    List<FlightLeg> restored=ScheduleBackup.decode(readText(data.getData()));
+                    String backup=readText(data.getData());
+                    List<FlightLeg> restored=ScheduleBackup.decode(backup);
+                    List<ImportantDate> restoredDates=ScheduleBackup.decodeDates(backup);
                     new AlertDialog.Builder(this).setTitle("Restore "+restored.size()+" flights?")
                         .setMessage("This replaces the current flight schedule. Save a backup first.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->{
-                            repository.restoreSnapshot(restored); saveSnapshot(); showMonth(); showDay(selectedDate);
+                            repository.restoreSnapshot(restored); if(restoredDates!=null) importantDates.restoreSnapshot(restoredDates); saveSnapshot(); ReminderScheduler.scheduleAll(this,importantDates); showMonth(); showDay(selectedDate); exportGoogleCalendar();
                         }).show();
                 }
             } catch(Exception e){Toast.makeText(this,"Backup operation failed: "+e.getMessage(),Toast.LENGTH_LONG).show();}
@@ -307,9 +310,15 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    private void restoreBackup(String text) throws Exception {
+        List<FlightLeg> legs=ScheduleBackup.decode(text);
+        List<ImportantDate> dates=ScheduleBackup.decodeDates(text);
+        repository.restoreSnapshot(legs);
+        if(dates!=null) importantDates.restoreSnapshot(dates);
+    }
     private void saveSnapshot() {
         try {
-            if(!getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString("schedule_snapshot",ScheduleBackup.encode(repository.allFlights())).commit())
+            if(!getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString("schedule_snapshot",ScheduleBackup.encode(repository.allFlights(),importantDates.allDates())).commit())
                 throw new java.io.IOException("Storage write failed");
         } catch(Exception e){Toast.makeText(this,"Schedule persistence failed; export a backup",Toast.LENGTH_LONG).show();}
     }

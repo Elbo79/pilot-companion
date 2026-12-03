@@ -21,7 +21,16 @@ final class CalendarExport {
         }
         return result;
     }
-    static int export(Context context, long calendar, List<FlightLeg> legs) {
+    private static boolean upsert(Context context,long calendar,String key,ContentValues v) {
+        try(Cursor c=context.getContentResolver().query(Events.CONTENT_URI,new String[]{Events._ID,Events.DESCRIPTION},
+            Events.CALENDAR_ID+"=? AND "+Events.DELETED+"=0 AND "+Events.DESCRIPTION+" LIKE ?",
+            new String[]{String.valueOf(calendar),"pilotcompanion:%"},null)){
+            if(c!=null) while(c.moveToNext()) if(c.getString(1).startsWith(key+"\n"))
+                return context.getContentResolver().update(ContentUris.withAppendedId(Events.CONTENT_URI,c.getLong(0)),v,null,null)>0;
+        }
+        return context.getContentResolver().insert(Events.CONTENT_URI,v)!=null;
+    }
+    static synchronized int export(Context context, long calendar, List<FlightLeg> legs, List<ImportantDate> dates) {
         int count = 0;
         for (FlightLeg leg : legs) {
             // Stable identity for a revised flight; never match personal events by title.
@@ -46,6 +55,35 @@ final class CalendarExport {
             if (id >= 0) {
                 if (context.getContentResolver().update(ContentUris.withAppendedId(Events.CONTENT_URI,id),v,null,null)>0) count++;
             } else if (context.getContentResolver().insert(Events.CONTENT_URI,v)!=null) count++;
+        }
+        List<FlightLeg> ordered=new ArrayList<>(legs);
+        ordered.sort(java.util.Comparator.comparing(l->l.departure().toInstant()));
+        for(int i=0;i+1<ordered.size();i++){
+            FlightLeg a=ordered.get(i),b=ordered.get(i+1);
+            if(a.pairing().isBlank() || !a.pairing().equals(b.pairing()) || !a.destination().equals(b.origin()) || a.destination().equals("ANC") || !b.departure().isAfter(a.arrival())) continue;
+            String key="pilotcompanion:layover:"+a.pairing()+":"+a.flightNumber()+":"+a.scheduledDeparture().toLocalDate();
+            ContentValues v=new ContentValues(); v.put(Events.CALENDAR_ID,calendar);
+            v.put(Events.TITLE,"Layover "+a.destination()); v.put(Events.DTSTART,a.arrival().toInstant().toEpochMilli());
+            v.put(Events.DTEND,b.departure().toInstant().toEpochMilli()); v.put(Events.EVENT_TIMEZONE,a.arrival().getZone().getId());
+            v.put(Events.DESCRIPTION,key+"\nArrival to next departure (not hotel check-in/out)"+(a.hotel()==null?"":"\nHotel: "+a.hotel()));
+            if(upsert(context,calendar,key,v)) count++;
+        }
+        for (ImportantDate d:dates) {
+            boolean training=d.title().toUpperCase(java.util.Locale.ROOT).startsWith("TRAINING");
+            if(!training && !(d.type()==ImportantDate.Type.VACATION && d.title().equalsIgnoreCase("Vacation day"))) continue;
+            String key="pilotcompanion:date:"+d.date()+":"+d.title();
+            ContentValues v=new ContentValues();
+            v.put(Events.CALENDAR_ID,calendar); v.put(Events.TITLE,d.title());
+            // Date-only events are UTC midnight as required by Calendar Provider.
+            java.time.ZoneId zone=java.time.ZoneId.of(d.time()==null?"UTC":"America/Anchorage");
+            java.time.ZonedDateTime start=d.date().atTime(d.time()==null?java.time.LocalTime.MIDNIGHT:d.time()).atZone(zone);
+            v.put(Events.DTSTART,start.toInstant().toEpochMilli());
+            v.put(Events.EVENT_TIMEZONE,zone.getId());
+            v.put(Events.ALL_DAY,d.time()==null?1:0);
+            if(d.time()==null) v.put(Events.DTEND,start.plusDays(1).toInstant().toEpochMilli());
+            else v.put(Events.DTEND,start.plusHours(1).toInstant().toEpochMilli());
+            v.put(Events.DESCRIPTION,key+"\n"+(training?"Training start; end time not stored in date record.":"Vacation"));
+            if(upsert(context,calendar,key,v)) count++;
         }
         return count;
     }

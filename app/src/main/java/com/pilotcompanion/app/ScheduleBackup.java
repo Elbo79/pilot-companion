@@ -18,6 +18,26 @@ final class ScheduleBackup {
         }
         return new JSONObject().put("format","pilot-companion-backup-1").put("flights",rows).toString();
     }
+    static String encode(List<FlightLeg> legs, List<ImportantDate> dates) throws Exception {
+        JSONObject root=new JSONObject(encode(legs));
+        JSONArray rows=new JSONArray();
+        for(ImportantDate d:dates) rows.put(new JSONObject().put("date",d.date().toString())
+            .put("time",d.time()==null?JSONObject.NULL:d.time().toString()).put("title",d.title())
+            .put("type",d.type().name()).put("deadline",d.deadline()).put("source",d.source()));
+        return root.put("importantDates",rows).toString();
+    }
+    static List<ImportantDate> decodeDates(String text) throws Exception {
+        JSONArray rows=new JSONObject(text).optJSONArray("importantDates");
+        if(rows==null) return null;
+        List<ImportantDate> dates=new ArrayList<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject r=rows.getJSONObject(i);
+            dates.add(new ImportantDate(java.time.LocalDate.parse(r.getString("date")),
+                r.isNull("time")?null:java.time.LocalTime.parse(r.getString("time")),r.getString("title"),
+                ImportantDate.Type.valueOf(r.getString("type")),r.getBoolean("deadline"),r.optString("source","")));
+        }
+        return dates;
+    }
     static List<FlightLeg> decode(String text) throws Exception {
         JSONObject root=new JSONObject(text);
         if (!"pilot-companion-backup-1".equals(root.getString("format"))) throw new IllegalArgumentException("Unsupported backup");

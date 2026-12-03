@@ -366,10 +366,11 @@ public final class MainActivity extends Activity {
         long id=getSharedPreferences(PREFS,MODE_PRIVATE).getLong("google_calendar_id",-1);
         if (id<0) return;
         List<FlightLeg> snapshot=repository.allFlights();
+        List<ImportantDate> dateSnapshot=importantDates.allDates();
         new Thread(()->{
             try {
-                int count=CalendarExport.export(this,id,snapshot);
-                runOnUiThread(()->Toast.makeText(this,"Google Calendar: "+count+" flights exported",Toast.LENGTH_SHORT).show());
+                int count=CalendarExport.export(this,id,snapshot,dateSnapshot);
+                runOnUiThread(()->Toast.makeText(this,"Google Calendar: "+count+" events exported",Toast.LENGTH_SHORT).show());
             } catch (RuntimeException e) {
                 runOnUiThread(()->Toast.makeText(this,"Google Calendar sync failed; schedule retained",Toast.LENGTH_LONG).show());
             }

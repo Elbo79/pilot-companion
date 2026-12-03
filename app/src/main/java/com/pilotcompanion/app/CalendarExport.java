@@ -81,7 +81,7 @@ final class CalendarExport {
             v.put(Events.EVENT_TIMEZONE,zone.getId());
             v.put(Events.ALL_DAY,d.time()==null?1:0);
             if(d.time()==null) v.put(Events.DTEND,start.plusDays(1).toInstant().toEpochMilli());
-            else v.put(Events.DTEND,start.plusHours(1).toInstant().toEpochMilli());
+            else v.put(Events.DTEND,start.plusMinutes(1).toInstant().toEpochMilli());
             v.put(Events.DESCRIPTION,key+"\n"+(training?"Training start; end time not stored in date record.":"Vacation"));
             if(upsert(context,calendar,key,v)) count++;
         }

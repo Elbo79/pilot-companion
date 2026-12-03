@@ -64,6 +64,8 @@ final class ImportantDateRepository {
         dates.sort(Comparator.comparing(ImportantDate::date).thenComparing(d -> d.time() == null ? LocalTime.MAX : d.time()));
     }
 
+    List<ImportantDate> allDates() { return new ArrayList<>(dates); }
+    void restoreSnapshot(List<ImportantDate> snapshot) { dates.clear(); dates.addAll(snapshot); }
     List<ImportantDate> forDate(LocalDate date) {
         return dates.stream().filter(d -> d.date().equals(date)).toList();
     }

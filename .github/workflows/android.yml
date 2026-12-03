@@ -68,6 +68,14 @@ jobs:
           PILOT_SIGNING_KEY_PASSWORD: ${{ secrets.PILOT_SIGNING_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
 
+      - name: Verify signed APK certificate
+        if: env.RELEASE_SIGNING_READY == 'true'
+        run: |
+          set -euo pipefail
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$signer" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/pilot-cert.txt"
+          grep -qi '8bf9eedf985c90a3db31de263c9f9f0dcc2e39b1047035fa1c4e15858eab4db9' "$RUNNER_TEMP/pilot-cert.txt"
+
       - name: Upload signed release APK
         if: env.RELEASE_SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4

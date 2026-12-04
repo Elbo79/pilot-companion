@@ -262,8 +262,36 @@ public final class MainActivity extends Activity {
         String pairing = detectPairing(text); String[] choices = {"Traded by me (blue)", "Company revised (yellow)", "Original schedule"};
         new AlertDialog.Builder(this).setTitle("How did this schedule change?").setItems(choices, (dialog, which) -> {
             FlightLeg.ChangeType type = which == 0 ? FlightLeg.ChangeType.TRADED : which == 1 ? FlightLeg.ChangeType.REVISED : FlightLeg.ChangeType.ORIGINAL;
-            importText(text, type, pairing, true);
+            previewImport(text, type, pairing);
         }).show();
+    }
+
+    private void previewImport(String text, FlightLeg.ChangeType type, String pairing) {
+        try {
+            List<FlightLeg> legs=ScheduleImportParser.parseCrewAccessText(text,type,pairing);
+            long minutes=0;
+            StringBuilder preview=new StringBuilder();
+            for(FlightLeg leg:legs){
+                minutes+=java.time.Duration.between(leg.departure(),leg.arrival()).toMinutes();
+                preview.append(leg.flightNumber()).append(" ").append(leg.origin()).append("-").append(leg.destination())
+                    .append(" ").append(leg.departure().withZoneSameInstant(java.time.ZoneOffset.UTC)).append("\n");
+            }
+            java.util.regex.Matcher block=java.util.regex.Pattern.compile("(?i)\\bBlock\\s+(\\d+):(\\d{2})h").matcher(text);
+            if(block.find()){
+                long expected=Long.parseLong(block.group(1))*60+Long.parseLong(block.group(2));
+                if(expected!=minutes){
+                    new AlertDialog.Builder(this).setTitle("Incomplete trip - not imported")
+                        .setMessage("Roster block: "+expected/60+":"+String.format(java.util.Locale.US,"%02d",expected%60)
+                            +"\\nRecognized: "+minutes/60+":"+String.format(java.util.Locale.US,"%02d",minutes%60)
+                            +"\\n"+preview+"\\nPrevious schedule unchanged. Try a clearer complete screenshot.")
+                        .setPositiveButton("OK",null).show(); return;
+                }
+            }
+            if(legs.isEmpty()){Toast.makeText(this,"No flights recognized",Toast.LENGTH_LONG).show();return;}
+            new AlertDialog.Builder(this).setTitle("Review "+legs.size()+" flights")
+                .setMessage(preview.toString()+"\\nConfirm every flight is present before saving.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Import",(d,w)->importText(text,type,pairing,true)).show();
+        } catch(Exception e){Toast.makeText(this,"Unable to preview schedule",Toast.LENGTH_LONG).show();}
     }
 
     private void importText(String text, FlightLeg.ChangeType requestedType, String pairing, boolean persist) {

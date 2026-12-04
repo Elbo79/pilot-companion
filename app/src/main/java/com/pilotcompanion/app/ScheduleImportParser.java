@@ -56,8 +56,13 @@ final class ScheduleImportParser {
             if (!flight.find() || !route.find()) continue;
             String[] date = dates.get(i);
             try {
-                LocalDate departureDate = LocalDate.of(2026, month(date[0]), Integer.parseInt(date[1]));
-                LocalDate arrivalDate = LocalDate.of(2026, month(date[3]), Integer.parseInt(date[4]));
+                LocalDate today=LocalDate.now(ZoneId.of("America/Anchorage"));
+                int year=today.getYear();
+                LocalDate departureDate=LocalDate.of(year,month(date[0]),Integer.parseInt(date[1]));
+                if(departureDate.isBefore(today.minusMonths(6))) departureDate=departureDate.plusYears(1);
+                else if(departureDate.isAfter(today.plusMonths(6))) departureDate=departureDate.minusYears(1);
+                LocalDate arrivalDate=LocalDate.of(departureDate.getYear(),month(date[3]),Integer.parseInt(date[4]));
+                if(arrivalDate.isBefore(departureDate)) arrivalDate=arrivalDate.plusYears(1);
                 ZonedDateTime departure = ZonedDateTime.parse(departureDate + "T" + twoDigitTime(date[2]) + "Z");
                 ZonedDateTime arrival = ZonedDateTime.parse(arrivalDate + "T" + twoDigitTime(date[5]) + "Z");
                 if (!arrival.isAfter(departure)) continue;
@@ -65,7 +70,7 @@ final class ScheduleImportParser {
                 String destination = route.group(2).toUpperCase(Locale.US);
                 boolean deadhead = Pattern.compile("(?i)\\bDH\\b").matcher(segment).find();
                 String seat = deadhead ? "DH" :
-                        Pattern.compile("(?i)\\bR/O\\b").matcher(segment).find() ? "R/O" : "F/O";
+                        Pattern.compile("(?i)\\b(?:R\\s*/?\\s*O|IRO)\\b").matcher(segment).find() ? "R/O" : Pattern.compile("(?i)\\bFO2\\b").matcher(segment).find() ? "FO2" : "F/O";
                 legs.add(make("UPS" + flight.group(1), origin, destination, departure, arrival,
                         seat, type, pairing, null, "Imported Crew Access expanded roster"));
             } catch (RuntimeException ignored) { }
@@ -231,7 +236,9 @@ final class ScheduleImportParser {
     }
 
     private static String normalize(String text) {
-        return text.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
+        return text.replace('\u2014','-').replace('\u2013','-').replace('\u2212','-')
+                .replace('\u00a0',' ').replace('\n',' ').replace('\r',' ')
+                .replaceAll("\\s+", " ").trim();
     }
 
     private static String twoDigitTime(String time) {
